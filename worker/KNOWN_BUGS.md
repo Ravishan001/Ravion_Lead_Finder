@@ -1,0 +1,13 @@
+# Known bugs / checks (run before every push)
+
+`npx wrangler dev` (local) → `npm test` must print **ALL API TESTS PASSED**. Then check this list last:
+
+| # | Bug that happened before | How it is checked |
+|---|---|---|
+| 1 | Rating text "4" instead of "4.0" (JS port differed from Python) | Python ↔ JS parity check: 280 leads, 0 mismatches |
+| 2 | Re-importing the Call Log made duplicate calls | test: "re-import calls makes no duplicates" |
+| 3 | A new search could overwrite a lead's saved Status / Notes | test: "new search keeps saved status" |
+| 4 | Same business saved twice by a second search | test: "second save adds 0 (dedupe)" |
+| 5 | Old app version stayed open on the same port (Streamlit only) | n/a on Workers |
+| 6 | API open without login | test: "no cookie = 401" |
+| 7 | Changing database_id in wrangler.toml makes a fresh empty LOCAL db | run `npx wrangler d1 migrations apply ravion-leads --local` again |
