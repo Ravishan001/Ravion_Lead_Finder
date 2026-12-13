@@ -1,0 +1,21 @@
+Date,Time,Business,Category,City,Phone,Tier,Outcome,Result,Note,Follow-up,ID
+2026-12-10,16:16,[DEMO] Sample Business B Negombo,cake_shop,Negombo,075 535 1419,A · Top,Wrong number,fail,,,demo:cake_shop-Negombo-1
+2026-12-06,17:35,[DEMO] Hair Lounge Kurunegala,salon,Kurunegala,077 773 8472,A · Top,Won,success,,,demo:salon-Kurunegala-2
+2026-12-10,12:31,[DEMO] Sample Business A Kurunegala,tattoo,Kurunegala,037 993 5417,A · Top,Call back,pending,,,demo:tattoo-Kurunegala-0
+2026-12-08,9:18,[DEMO] Glamour Kuliyapitiya,salon,Kuliyapitiya,075 881 1503,A · Top,Has a system,fail,,,demo:salon-Kuliyapitiya-0
+2026-12-07,11:13,[DEMO] Sample Business B Kuliyapitiya,tattoo,Kuliyapitiya,037 986 0206,A · Top,No answer,no_answer,,,demo:tattoo-Kuliyapitiya-1
+2026-12-05,13:48,[DEMO] Sample Business A Kuliyapitiya,cake_shop,Kuliyapitiya,070 904 4229,B · Established,Has a system,fail,,,demo:cake_shop-Kuliyapitiya-0
+2026-12-13,16:21,[DEMO] Royal Look Negombo,salon,Negombo,037 881 8005,B · Established,Call back,pending,,,demo:salon-Negombo-4
+2026-12-06,9:26,[DEMO] Sample Business A Negombo,rent_a_car,Negombo,078 297 6225,B · Established,No answer,no_answer,,,demo:rent_a_car-Negombo-0
+2026-12-08,17:30,[DEMO] Sample Business B Kuliyapitiya,cake_shop,Kuliyapitiya,072 828 0054,B · Established,Not interested,fail,,,demo:cake_shop-Kuliyapitiya-1
+2026-12-10,14:21,[DEMO] Sample Business B Kurunegala,tattoo,Kurunegala,037 772 2368,B · Established,Call back,pending,,,demo:tattoo-Kurunegala-1
+2026-12-07,10:40,[DEMO] Sample Business A Kurunegala,gym,Kurunegala,037 211 7740,B · Established,Interested,success,,,demo:gym-Kurunegala-0
+2026-12-05,12:25,[DEMO] Hair Lounge Kuliyapitiya,salon,Kuliyapitiya,076 376 7604,B · Established,No answer,no_answer,,,demo:salon-Kuliyapitiya-2
+2026-12-12,11:35,[DEMO] Sample Business A Negombo,gym,Negombo,072 438 5109,B · Established,No answer,no_answer,,,demo:gym-Negombo-0
+2026-12-13,13:29,[DEMO] Sample Business A Kurunegala,pet_grooming,Kurunegala,077 373 1249,B · Established,Has a system,fail,,,demo:pet_grooming-Kurunegala-0
+2026-12-08,16:19,[DEMO] Classic Cuts Kurunegala,salon,Kurunegala,075 738 2745,C · Growing,Has a system,fail,,,demo:salon-Kurunegala-3
+2026-12-04,11:12,[DEMO] Sample Business B Kurunegala,veterinary,Kurunegala,074 170 7979,C · Growing,Call back,pending,,,demo:veterinary-Kurunegala-1
+2026-12-05,11:43,[DEMO] Sample Business B Kuliyapitiya,pet_grooming,Kuliyapitiya,037 714 3536,C · Growing,Won,success,,,demo:pet_grooming-Kuliyapitiya-1
+2026-12-12,15:38,[DEMO] Sample Business B Negombo,rent_a_car,Negombo,078 205 3424,D · Small/New,Not interested,fail,,,demo:rent_a_car-Negombo-1
+2026-12-09,9:39,[DEMO] Sample Business B Kurunegala,rent_a_car,Kurunegala,037 765 5194,D · Small/New,Wrong number,fail,,,demo:rent_a_car-Kurunegala-1
+2026-12-09,10:26,[DEMO] Sample Business A Kurunegala,cake_shop,Kurunegala,072 313 1350,D · Small/New,Wrong number,fail,,,demo:cake_shop-Kurunegala-0
