@@ -13,3 +13,5 @@
 | 7 | Changing database_id in wrangler.toml makes a fresh empty LOCAL db | run `npx wrangler d1 migrations apply ravion-leads --local` again |
 | 8 | `src/app.html` on the PC got a change outside git (Ravion Hub shell.js line) | diff the PC copy before overwriting it; keep that line |
 | 9 | WhatsApp templates: empty list / unknown types | test: "empty template list refused", "unknown type dropped" |
+| 10 | Wrong videos to a business type (e.g. rent-a-car videos to a tattoo shop) | one message per type, no fallback; test: "per-type messages saved (rent a car ≠ tattoo)" |
+| 11 | Video links must play on phones (range requests) | test: "video plays with range (public link)" |

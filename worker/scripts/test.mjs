@@ -43,11 +43,24 @@ assert(bad.status === 400, "bad outcome refused");
 await call("/api/settings", { daily_goal: 40 }); assert((await call("/api/config")).goal === 40, "goal saved");
 const cfg = await call("/api/config"); assert(cfg.OUTCOMES.length === 9, "config outcomes");
 r = await fetch(B + "/api/leads"); assert(r.status === 401, "no cookie = 401");
-// WhatsApp message templates
-let wc = await call("/api/config"); assert(wc.waTemplates.length >= 1 && wc.waTemplates[0].text.includes("{name}"), "default WhatsApp template");
-await call("/api/settings", { wa_open: "app", wa_templates: [{ name: "Rent", types: ["rent_a_car", "bogus"], text: "Hi {name}", video1: "https://youtu.be/a", video2: "", link: "https://nopeq.com" }] });
+// WhatsApp messages per business type + video upload
+let wc = await call("/api/config"); assert(wc.waDefaultText.includes("{name}") && typeof wc.waTypes === "object", "WhatsApp config");
+const vid = new Uint8Array(4096).map((_, i) => i % 256);
+let up = await fetch(B + "/api/video?cat=rent_a_car&slot=1", { method: "PUT", headers: { cookie, "content-type": "video/mp4" }, body: vid });
+const uj = await up.json(); assert(up.status === 200 && /^rent_a_car-1-\d+\.mp4$/.test(uj.key), "video uploaded " + (uj.key || uj.error));
+let vr = await fetch(B + "/v/" + uj.key, { headers: { range: "bytes=10-19" } });
+const part = new Uint8Array(await vr.arrayBuffer());
+assert(vr.status === 206 && part.length === 10 && part[0] === 10 && vr.headers.get("content-range") === "bytes 10-19/4096", "video plays with range (public link)");
+vr = await fetch(B + "/v/" + uj.key); assert(vr.status === 200 && (await vr.arrayBuffer()).byteLength === 4096, "video full download");
+bad = await fetch(B + "/api/video?cat=rent_a_car&slot=1", { method: "PUT", headers: { cookie, "content-type": "text/html" }, body: "x" });
+assert(bad.status === 400, "non-video upload refused");
+bad = await fetch(B + "/api/video?cat=rent_a_car&slot=1", { method: "PUT", headers: { "content-type": "video/mp4" }, body: vid });
+assert(bad.status === 401, "upload needs login");
+await call("/api/settings", { wa_open: "app", wa_types: { rent_a_car: { text: "Hi {name}", video1: uj.url, v1key: uj.key, v1name: "car.mp4", video2: "https://youtu.be/b", link: "https://nopeq.com" },
+  tattoo: { text: "Tattoo {name}", video1: "https://youtu.be/t" }, bogus: { text: "x" } } });
 wc = await call("/api/config");
-assert(wc.waOpen === "app" && wc.waTemplates[0].types.join() === "rent_a_car" && wc.waTemplates[0].video1 === "https://youtu.be/a", "WhatsApp template saved (unknown type dropped)");
-r = await fetch(B + "/api/settings", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ wa_templates: [] }) });
-assert(r.status === 400, "empty template list refused");
+assert(wc.waOpen === "app" && wc.waTypes.rent_a_car.v1key === uj.key && wc.waTypes.tattoo.video1 === "https://youtu.be/t" && !wc.waTypes.bogus,
+  "per-type messages saved (rent a car ≠ tattoo, unknown type dropped)");
+await call("/api/video/delete", { key: uj.key });
+vr = await fetch(B + "/v/" + uj.key); assert(vr.status === 404, "deleted video gone");
 console.log("ALL API TESTS PASSED", nImp, L.length);

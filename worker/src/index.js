@@ -21,21 +21,29 @@ const groupOf = (s) => GROUP[String(s || "").trim()] || "pending";
 const AUTO_FOLLOWUP = { "No answer": 1, "Call back": 1, Messaged: 2, Interested: 2 };
 const TZ = "Asia/Colombo";
 
-// WhatsApp message templates (edit them in the app: ⚙️ Settings → WhatsApp message)
-const DEFAULT_WA_TEMPLATES = [{
-  id: "default", name: "NopeQ - default", types: [],
-  text: "ආයුබෝවන් {name} 👋\nමම Ravishan, Ravion Studio එකෙන්. {type} වලට online booking, WhatsApp reminders, " +
-    "mini website එකක් එක්ක එන app එකක් තමයි NopeQ. පොඩි videos දෙකක් එවන්නම් - බලලා කියන්නකෝ 🙏\n\n{video1}\n{video2}\n\n🌐 {link}",
-  video1: "", video2: "", link: "https://nopeq.com",
-}];
-function cleanTemplates(list) {
-  if (!Array.isArray(list) || !list.length || list.length > 20) return null;
+// WhatsApp messages - one per business type (edit in the app: ⚙️ Settings → WhatsApp message).
+// No fallback between types, so a tattoo shop never gets the rent-a-car videos.
+const DEFAULT_WA_TEXT = "ආයුබෝවන් {name} 👋\nමම Ravishan, Ravion Studio එකෙන්. {type} වලට online booking, WhatsApp reminders, " +
+  "mini website එකක් එක්ක එන app එකක් තමයි NopeQ. පොඩි videos දෙකක් එවන්නම් - බලලා කියන්නකෝ 🙏\n\n{video1}\n{video2}\n\n🌐 {link}";
+function cleanTypes(obj) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
   const s = (v, n) => String(v ?? "").slice(0, n);
-  const out = list.map((t, i) => ({ id: s(t.id, 40) || "t" + i, name: s(t.name, 60) || "Template " + (i + 1),
-    types: Array.isArray(t.types) ? t.types.filter((c) => CATEGORIES[c]).slice(0, 40) : [],
-    text: s(t.text, 2000), video1: s(t.video1, 500), video2: s(t.video2, 500), link: s(t.link, 500) }));
-  return JSON.stringify(out).length > 60000 ? null : out;
+  const key = (v) => (/^[a-z_]+-[12]-\d+\.[a-z0-9]{2,5}$/.test(String(v || "")) ? String(v) : "");
+  const out = {};
+  for (const [cat, t] of Object.entries(obj)) {
+    if (!CATEGORIES[cat] || !t || typeof t !== "object") continue;
+    out[cat] = { text: s(t.text, 2000), video1: s(t.video1, 500), video2: s(t.video2, 500), link: s(t.link, 500),
+      v1key: key(t.v1key), v2key: key(t.v2key), v1name: s(t.v1name, 120), v2name: s(t.v2name, 120) };
+  }
+  return JSON.stringify(out).length > 100000 ? null : out;
 }
+// old format (list of templates with types) → one entry per type
+function migrateTemplates(list) {
+  const out = {};
+  for (const t of list || []) for (const c of t.types || []) if (CATEGORIES[c]) out[c] = { text: t.text, video1: t.video1, video2: t.video2, link: t.link };
+  return out;
+}
+const VIDEO_TYPES = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "video/3gpp": "3gp" };
 const COOKIE = "lf_session";
 
 // --------------------------------------------------------------------------- small helpers
@@ -143,11 +151,12 @@ async function api(req, env, path) {
 
   if (path === "/api/config") {
     const goal = Number(await getSetting(env, "daily_goal", "30"));
-    let waTemplates = DEFAULT_WA_TEMPLATES;
-    try { const t = JSON.parse(await getSetting(env, "wa_templates", "null")); if (Array.isArray(t) && t.length) waTemplates = t; } catch {}
+    let waTypes = {};
+    try { waTypes = JSON.parse(await getSetting(env, "wa_types", "null")) || null; } catch { waTypes = null; }
+    if (!waTypes) { try { waTypes = migrateTemplates(JSON.parse(await getSetting(env, "wa_templates", "[]"))); } catch { waTypes = {}; } }
     const waOpen = await getSetting(env, "wa_open", "wa.me");
     const g = await db.prepare("SELECT COALESCE(SUM(calls),0) AS n FROM searches WHERE month=? AND source='google'").bind(month).first();
-    return json({ today: day, goal, waTemplates, waOpen, googleCallsMonth: g.n, hasApiKey: !!env.GOOGLE_MAPS_API_KEY,
+    return json({ today: day, goal, waTypes, waDefaultText: DEFAULT_WA_TEXT, waOpen, hasVideoStore: !!env.VIDEOS, googleCallsMonth: g.n, hasApiKey: !!env.GOOGLE_MAPS_API_KEY,
       CATEGORIES, GROUPS, LABELS, ICONS, SRI_LANKA, OUTCOMES, WEB_LABEL });
   }
 
@@ -224,14 +233,37 @@ async function api(req, env, path) {
     return json({ found, kept: kept.map((l) => ({ ...l, isNew: !existing.has(l.id), whyFull: fullWhy(l) })), counts, added });
   }
 
+  // upload a video for a business type's WhatsApp message → R2, public at /v/<key>
+  if (path === "/api/video" && req.method === "PUT") {
+    if (!env.VIDEOS) return bad("Video storage (R2) set up කරලා නෑ - Deploy.bat ආයෙත් run කරන්න", 500);
+    const q = new URL(req.url).searchParams;
+    const cat = q.get("cat"), slot = q.get("slot");
+    if (!CATEGORIES[cat] || !["1", "2"].includes(slot)) return bad("Type / slot වැරදියි");
+    const ctype = (req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const ext = VIDEO_TYPES[ctype];
+    if (!ext) return bad("Video file එකක් විතරයි (mp4 / mov / webm)");
+    const len = Number(req.headers.get("content-length") || 0);
+    if (!len) return bad("File එක හිස්");
+    if (len > 95 * 1024 * 1024) return bad("Video එක 95MB ට වඩා ලොකුයි - පොඩි කරලා upload කරන්න");
+    const key = `${cat}-${slot}-${Date.now()}.${ext}`;
+    await env.VIDEOS.put(key, req.body, { httpMetadata: { contentType: ctype, cacheControl: "public, max-age=31536000, immutable" } });
+    const old = q.get("old");
+    if (old && /^[a-z_]+-[12]-\d+\.[a-z0-9]{2,5}$/.test(old) && old !== key) await env.VIDEOS.delete(old);
+    return json({ ok: true, key, url: `${new URL(req.url).origin}/v/${key}`, size: len });
+  }
+  if (path === "/api/video/delete" && req.method === "POST") {
+    if (env.VIDEOS && /^[a-z_]+-[12]-\d+\.[a-z0-9]{2,5}$/.test(String(body.key || ""))) await env.VIDEOS.delete(body.key);
+    return json({ ok: true });
+  }
+
   if (path === "/api/settings" && req.method === "POST") {
     if (body.daily_goal) await db.prepare("INSERT INTO settings (key,value) VALUES ('daily_goal',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
       .bind(String(Math.max(1, Math.min(500, Number(body.daily_goal) || 30)))).run();
     const put = (k, v) => db.prepare("INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k, v).run();
-    if (body.wa_templates !== undefined) {
-      const t = cleanTemplates(body.wa_templates);
-      if (!t) return bad("WhatsApp message template එක වැරදියි");
-      await put("wa_templates", JSON.stringify(t));
+    if (body.wa_types !== undefined) {
+      const t = cleanTypes(body.wa_types);
+      if (!t) return bad("WhatsApp messages save කරන්න බැරි වුණා (data වැරදියි)");
+      await put("wa_types", JSON.stringify(t));
     }
     if (body.wa_open !== undefined) await put("wa_open", body.wa_open === "app" ? "app" : "wa.me");
     return json({ ok: true });
@@ -271,6 +303,27 @@ async function api(req, env, path) {
   return bad("Not found", 404);
 }
 
+// --------------------------------------------------------------------------- public video files (for the WhatsApp links)
+async function serveVideo(req, env, key) {
+  if (!env.VIDEOS || !/^[a-z_]+-[12]-\d+\.[a-z0-9]{2,5}$/.test(key)) return new Response("Not found", { status: 404 });
+  const ranged = req.headers.has("range");
+  const obj = await env.VIDEOS.get(key, ranged ? { range: req.headers } : {});
+  if (!obj) return new Response("Not found", { status: 404 });
+  const h = new Headers();
+  obj.writeHttpMetadata(h);
+  h.set("etag", obj.httpEtag); h.set("accept-ranges", "bytes");
+  if (ranged && obj.range) {
+    const r = obj.range;
+    const offset = "suffix" in r ? obj.size - r.suffix : (r.offset ?? 0);
+    const length = "suffix" in r ? r.suffix : (r.length ?? obj.size - offset);
+    h.set("content-range", `bytes ${offset}-${offset + length - 1}/${obj.size}`);
+    h.set("content-length", String(length));
+    return new Response(req.method === "HEAD" ? null : obj.body, { status: 206, headers: h });
+  }
+  h.set("content-length", String(obj.size));
+  return new Response(req.method === "HEAD" ? null : obj.body, { headers: h });
+}
+
 // --------------------------------------------------------------------------- static bits for "install as app"
 const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0b1220"/>
 <circle cx="222" cy="222" r="118" fill="none" stroke="#f97316" stroke-width="44"/><path d="M308 308l104 104" stroke="#fbbf24" stroke-width="52" stroke-linecap="round"/>
@@ -289,6 +342,7 @@ export default {
       if (p.startsWith("/api/")) return await api(req, env, p);
       if (p === "/icon.svg") return new Response(ICON, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
       if (p === "/manifest.webmanifest") return json(MANIFEST, 200, { "content-type": "application/manifest+json" });
+      if (p.startsWith("/v/")) return await serveVideo(req, env, p.slice(3));
       if (p === "/sw.js") return new Response(SW, { headers: { "content-type": "text/javascript" } });
       return new Response(APP_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache",
         "referrer-policy": "same-origin" } });

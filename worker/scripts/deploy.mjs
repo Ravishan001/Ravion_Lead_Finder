@@ -24,7 +24,20 @@ const toml = fs.readFileSync("wrangler.toml", "utf8").replace(/database_id = ".*
 fs.writeFileSync("wrangler.toml", toml);
 console.log("database_id =", id);
 
-step("3/5  Tables (migrations)");
+step("3/5  Tables (migrations) + video storage");
+const BUCKET = "ravion-lead-videos";
+const bl = run(["r2", "bucket", "list"]);
+if (!(bl.stdout || "").includes(BUCKET)) {
+  const c = run(["r2", "bucket", "create", BUCKET], { stdio: ["inherit", "pipe", "pipe"] });
+  const out = (c.stdout || "") + (c.stderr || "");
+  if (c.status !== 0 && !/already exists/i.test(out)) {
+    console.log(out);
+    console.log("\n⚠️  R2 (video storage) enable කරලා නෑ. Cloudflare dashboard → R2 Object Storage → 'Purchase R2 / Enable' කරලා (free 10GB)" +
+      "\n    ඊට පස්සේ Deploy.bat ආයෙත් run කරන්න.\n");
+    process.exit(1);
+  }
+  console.log("R2 bucket created:", BUCKET);
+}
 live(["d1", "migrations", "apply", DB, "--remote"]);
 
 step("4/5  Deploy Worker");

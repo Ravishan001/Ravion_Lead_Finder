@@ -98,6 +98,9 @@ details summary{cursor:pointer;font-weight:600}
 .wa-send:hover{background:#166534;border-color:#22c55e}
 .wa-send:disabled{background:#1e293b;border-color:#2b3a55;color:var(--dim)}
 .tpl{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;background:var(--panel2)}
+.vcur{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px;margin-top:4px}
+.vcur video{width:120px;max-height:80px;border-radius:8px;background:#000}
+.wa-send.off{background:#3b2a0a;border-color:#a16207;color:#fde68a;white-space:normal;text-align:center}
 .tpl .prev{white-space:pre-wrap;background:#0b141a;border:1px solid #1f2c34;border-radius:12px;padding:10px 12px;font-size:.86rem;color:#e9edef}
 textarea{min-height:130px;resize:vertical}
 .saved{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #14532d;background:#052e1b;border-radius:14px;
@@ -186,9 +189,9 @@ const tierTag = (t) => { const k = String(t || "D")[0]; return `<span class="tag
 const fitStars = (c) => { const w = S.cfg.CATEGORIES[c].w; return w >= 13 ? "★★★" : w >= 10 ? "★★" : "★"; };
 // ---- WhatsApp "Send" button: template → prefilled chat (videos go as links; WhatsApp can't attach files from a link)
 const WA_KEYS = ["name", "city", "type", "video1", "video2", "link"];
-function pickTemplate(cat) {
-  const T = S.cfg.waTemplates || [];
-  return T.find((t) => (t.types || []).includes(cat)) || T.find((t) => !(t.types || []).length) || T[0] || null;
+function pickTemplate(cat) {            // only this type's own message - never another type's videos
+  const t = (S.cfg.waTypes || {})[cat];
+  return t && String(t.text || "").trim() ? t : null;
 }
 function fillMsg(t, l) {
   const v = { name: String(l.name || "").replace(/^\[DEMO\]\s*/, ""), city: l.city || "", type: label(l.category),
@@ -216,6 +219,7 @@ function waUrl(l) {
 }
 const telLink = (p) => { let d = String(p).replace(/\D/g, ""); if (!d) return ""; if (d.startsWith("0")) d = "94" + d.slice(1); return "tel:+" + d; };
 function toast(msg, err) {
+  $$(".toast").forEach((x) => x.remove());
   const t = document.createElement("div"); t.className = "toast" + (err ? " err" : ""); t.textContent = msg;
   document.body.appendChild(t); setTimeout(() => t.remove(), err ? 5000 : 2600);
 }
@@ -583,8 +587,9 @@ function leadCard(l, rank, day) {
     <div><h4><span class="rank">#${rank}</span>${esc(l.name)}</h4><div style="margin-top:7px">${tags}</div>
       <div class="meta">${meta.join(" · ")}</div><div class="phone">📞 ${esc(l.phone || "-")}</div><div class="why">${esc(l.why)}</div>
       ${waNumber(l) && pickTemplate(l.category) ? `<button type="button" class="btn wa-send" data-id="${esc(l.id)}">📤 Send to WhatsApp
-          <span class="small" style="opacity:.75;font-weight:500">· ${esc(pickTemplate(l.category).name)}</span></button>`
-        : `<button type="button" class="btn wa-send" disabled>📤 Send to WhatsApp <span class="small">· ${waNumber(l) ? "Settings එකේ message එකක් නෑ" : "WhatsApp number නෑ"}</span></button>`}
+          <span class="small" style="opacity:.75;font-weight:500">· ${esc(label(l.category))} message</span></button>`
+        : waNumber(l) ? `<a class="btn wa-send off" href="#/settings?wa=${esc(l.category)}">⚙️ ${esc(label(l.category))} වලට WhatsApp message එක තාම set කරලා නෑ - මෙතන ඔබලා set කරන්න</a>`
+        : `<button type="button" class="btn wa-send" disabled>📤 Send to WhatsApp <span class="small">· WhatsApp number නෑ (landline)</span></button>`}
       <div class="btns">${tel ? `<a class="btn" href="${tel}">📞 Call</a>` : "<span></span>"}
         ${l.whatsapp ? `<a class="btn" href="${esc(l.whatsapp)}" target="_blank" rel="noopener">💬 WhatsApp</a>` : "<span></span>"}
         ${l.maps ? `<a class="btn" href="${esc(l.maps)}" target="_blank" rel="noopener">📍 Maps</a>` : "<span></span>"}</div>
@@ -679,10 +684,11 @@ function Settings(el) {
      <div class="card">
        <div class="small muted" style="line-height:1.7">Button එක ඔබාම ඒ business එකේ WhatsApp chat එක open වෙලා, මේ message එක (videos දෙකේ links + link එක එක්ක) type වෙලා එනවා - ඔයාට කරන්න තියෙන්නේ <b>Send</b> ඔබන එක විතරයි.
          Message එකේ <code>{name}</code> <code>{city}</code> <code>{type}</code> <code>{video1}</code> <code>{video2}</code> <code>{link}</code> දැම්මොත් ඒ තැනට ඒ business එකේ නම / නගරය / type එක සහ ඔයාගේ links වැටෙනවා.
-         <br>⚠️ WhatsApp link එකකින් video file එකක් attach කරන්න බෑ - videos YouTube / TikTok / Facebook / Google Drive එකට දාලා ඒ <b>links</b> දාන්න (YouTube link එකේ preview එකක් chat එකේ පේනවා).</div>
+         <br>🎥 Videos: <b>📁 Choose file</b> එකෙන් video එක upload කරන්න (ඒකට link එකක් හැදිලා message එකට යනවා, tap කරාම play වෙනවා), නැත්නම් YouTube / TikTok link එකක් paste කරන්න. WhatsApp link එකකින් video file එකක් කෙලින්ම attach කරන්න බැරි නිසා යන්නේ link එකක්.</div>
        <label class="f">WhatsApp open වෙන්නේ</label><div class="seg" id="wao"><button data-v="wa.me">wa.me (phone + PC, Business app එකත්)</button><button data-v="app">WhatsApp app එකේ කෙලින්ම (PC)</button></div>
-       <div id="tpls" style="margin-top:14px"></div>
-       <div class="row"><button class="btn" id="tadd">➕ තව message එකක් (වෙන types වලට)</button><button class="btn pri" id="tsave">💾 Save WhatsApp messages</button></div>
+       <label class="f" style="margin-top:16px">1️⃣ Business type එක තෝරන්න <span class="dim">(✓ = message එක set කරලා · හැම type එකකටම වෙනම videos)</span></label>
+       <div class="chips" id="watabs"></div>
+       <div id="waed" style="margin-top:14px"></div>
      </div>
     <div class="two"><div>
       <h3>🎯 Daily goal</h3><div class="card"><label class="f" style="margin-top:0">දවසට calls ඉලක්කය</label>
@@ -705,41 +711,91 @@ function Settings(el) {
       <h3>💾 Backup</h3><div class="card row"><button class="btn" id="el">⬇️ Leads (${S.leads.length}) CSV</button><button class="btn" id="ec">⬇️ Calls (${S.calls.length}) CSV</button></div>
       <h3>🔒 Account</h3><div class="card row"><button class="btn" id="lo">🚪 Logout</button></div>
     </div></div>`;
-  // ---- WhatsApp templates editor
-  let T = JSON.parse(JSON.stringify(S.cfg.waTemplates || [])), waOpen = S.cfg.waOpen || "wa.me";
+  // ---- WhatsApp messages: one tab per business type, own text + 2 videos + link
+  const W = JSON.parse(JSON.stringify(S.cfg.waTypes || {}));
+  let waOpen = S.cfg.waOpen || "wa.me";
+  const inLeads = [...new Set(S.leads.map((l) => l.category))];
   const allCats = Object.values(S.cfg.GROUPS).flat().filter((c) => S.cfg.CATEGORIES[c]);
-  const sample = S.leads.find((l) => waNumber(l)) || { name: "Sample Rent A Car", city: "Kuliyapitiya", category: "rent_a_car" };
-  const drawWao = () => $$("#wao button").forEach((b) => { b.classList.toggle("on", b.dataset.v === waOpen); b.onclick = () => { waOpen = b.dataset.v; drawWao(); }; });
-  function drawT() {
-    $("#tpls").innerHTML = T.map((t, i) => `<div class="tpl" data-i="${i}">
-      <div class="row" style="justify-content:space-between"><input type="text" class="tn" value="${esc(t.name)}" style="max-width:320px;font-weight:700">
-        ${T.length > 1 ? `<button class="btn sm tdel">🗑️ Delete</button>` : ""}</div>
-      <label class="f">මේ message එක යවන්නේ මොන types වලටද? <span class="dim">(කිසිවක් නොතෝරුවොත් = ඉතුරු ඔක්කොම types)</span></label>
-      <div class="chips tt">${allCats.map((c) => `<span class="chip ${(t.types || []).includes(c) ? "on" : ""}" data-v="${c}">${esc(iconLabel(c))}</span>`).join("")}</div>
-      <div class="two" style="margin-top:6px"><div><label class="f">Message</label><textarea class="tx">${esc(t.text)}</textarea>
-        <label class="f">🎥 Video 1 link</label><input type="text" class="v1" value="${esc(t.video1)}" placeholder="https://youtube.com/shorts/...">
-        <label class="f">🎥 Video 2 link</label><input type="text" class="v2" value="${esc(t.video2)}" placeholder="https://youtube.com/watch?v=...">
-        <label class="f">🌐 Link (website / booking page)</label><input type="text" class="lk" value="${esc(t.link)}" placeholder="https://nopeq.com"></div>
-        <div><label class="f">Preview (${esc(sample.name)})</label><div class="prev"></div></div></div></div>`).join("");
-    $$("#tpls .tpl").forEach((box) => {
-      const t = T[Number(box.dataset.i)];
-      const prev = () => { $(".prev", box).textContent = fillMsg(t, sample); };
-      $(".tn", box).oninput = (e) => (t.name = e.target.value);
-      $(".tx", box).oninput = (e) => { t.text = e.target.value; prev(); };
-      $(".v1", box).oninput = (e) => { t.video1 = e.target.value.trim(); prev(); };
-      $(".v2", box).oninput = (e) => { t.video2 = e.target.value.trim(); prev(); };
-      $(".lk", box).oninput = (e) => { t.link = e.target.value.trim(); prev(); };
-      $$(".tt .chip", box).forEach((c) => c.onclick = () => { const v = c.dataset.v; t.types = (t.types || []).includes(v) ? t.types.filter((x) => x !== v) : [...(t.types || []), v]; c.classList.toggle("on"); });
-      const del = $(".tdel", box); if (del) del.onclick = () => { if (confirm(`"${t.name}" message එක delete කරන්නද?`)) { T.splice(Number(box.dataset.i), 1); drawT(); } };
-      prev();
-    });
+  const cats = [...inLeads.filter((c) => allCats.includes(c)).sort((a, b) => label(a).localeCompare(label(b))), ...allCats.filter((c) => !inLeads.includes(c))];
+  const qs = new URLSearchParams(location.hash.split("?")[1] || "");
+  let cur = qs.get("wa") && S.cfg.CATEGORIES[qs.get("wa")] ? qs.get("wa") : (S.view.waCat || cats[0]);
+  const isSet = (c) => W[c] && String(W[c].text || "").trim();
+  const mb = (n) => (n / 1048576).toFixed(1) + " MB";
+  const drawWao = () => $$("#wao button").forEach((b) => { b.classList.toggle("on", b.dataset.v === waOpen); b.onclick = async () => { waOpen = b.dataset.v; drawWao(); await api("/api/settings", { wa_open: waOpen }); S.cfg.waOpen = waOpen; toast("✅ Saved"); }; });
+  function drawTabs() {
+    $("#watabs").innerHTML = cats.map((c) => `<span class="chip ${c === cur ? "on" : ""}" data-v="${c}">${isSet(c) ? "✓ " : ""}${esc(iconLabel(c))}</span>`).join("");
+    $$("#watabs .chip").forEach((ch) => ch.onclick = () => { cur = ch.dataset.v; S.view.waCat = cur; drawTabs(); drawEd(); });
   }
-  drawWao(); drawT();
-  $("#tadd").onclick = () => { T.push({ id: "t" + Date.now(), name: "අලුත් message එක", types: [], text: (T[0] && T[0].text) || "ආයුබෝවන් {name} 👋", video1: "", video2: "", link: "" }); drawT(); };
-  $("#tsave").onclick = async () => {
-    try { await api("/api/settings", { wa_templates: T, wa_open: waOpen }); S.cfg.waTemplates = T; S.cfg.waOpen = waOpen; toast("✅ WhatsApp messages saved"); }
-    catch (e) { toast(e.message, true); }
-  };
+  async function saveAll(msg) {
+    await api("/api/settings", { wa_types: W }); S.cfg.waTypes = JSON.parse(JSON.stringify(W)); drawTabs(); if (msg) toast(msg);
+  }
+  function videoSlot(t, n) {
+    const url = t["video" + n], key = t[`v${n}key`], name = t[`v${n}name`];
+    return `<div class="vslot" data-n="${n}"><label class="f">🎥 Video ${n}</label>
+      ${url ? `<div class="vcur">${key ? `<video src="${esc(url)}" preload="metadata" controls playsinline></video>` : ""}
+        <div class="small" style="flex:1;min-width:0"><b>${esc(name || (key ? "Uploaded video" : "Link"))}</b><br><a href="${esc(url)}" target="_blank" class="dim" style="word-break:break-all">${esc(url)}</a></div>
+        <button type="button" class="btn sm vdel">🗑️</button></div>` : ""}
+      <div class="row" style="margin-top:6px">${S.cfg.hasVideoStore ? `<label class="btn sm vpick">📁 Choose file<input type="file" accept="video/*" hidden></label>` : ""}
+        <input type="text" class="vlink" placeholder="නැත්නම් YouTube / TikTok link එකක් paste කරන්න" value="${key ? "" : esc(url || "")}" style="flex:1;min-width:200px"></div>
+      <div class="prog hide"><i style="width:0%"></i></div><div class="small dim vmsg"></div></div>`;
+  }
+  function drawEd() {
+    const t = (W[cur] ||= { text: "", video1: "", video2: "", link: "" });
+    if (!t.text) t.text = S.cfg.waDefaultText;
+    const sample = S.leads.find((l) => l.category === cur && waNumber(l)) || { name: "Sample " + label(cur), city: "Kuliyapitiya", category: cur };
+    const others = cats.filter((c) => c !== cur && isSet(c));
+    $("#waed").innerHTML = `<div class="tpl"><div class="row" style="justify-content:space-between"><b style="font-size:1.1rem">${esc(iconLabel(cur))} - WhatsApp message</b>
+        ${others.length ? `<select id="wacopy" style="max-width:260px"><option value="">📋 වෙන type එකකින් text එක copy කරන්න…</option>${others.map((c) => `<option value="${c}">${esc(label(c))}</option>`).join("")}</select>` : ""}</div>
+      <div class="two" style="margin-top:6px"><div>
+        <label class="f">2️⃣ Message</label><textarea id="watx">${esc(t.text)}</textarea>
+        ${videoSlot(t, 1)}${videoSlot(t, 2)}
+        <label class="f">🌐 Link (website / booking page)</label><input type="text" id="walk" value="${esc(t.link)}" placeholder="https://nopeq.com">
+        <div class="row" style="margin-top:14px"><button class="btn pri" id="wasave">💾 Save - ${esc(label(cur))}</button>${isSet(cur) ? `<button class="btn" id="waclr">🗑️ මේ type එකේ message එක අයින් කරන්න</button>` : ""}</div>
+      </div><div><label class="f">Preview (${esc(sample.name)})</label><div class="prev" id="waprev"></div>
+        <div class="small dim" style="margin-top:8px">Video file එකක් upload කළාම ඒකට link එකක් හැදිලා message එකට යනවා - ඒ link එක tap කරාම video එක play වෙනවා. Video එකක් 95MB ට අඩු වෙන්න ඕන.</div></div></div></div>`;
+    const prev = () => ($("#waprev").textContent = fillMsg(t, sample));
+    $("#watx").oninput = (e) => { t.text = e.target.value; prev(); };
+    $("#walk").oninput = (e) => { t.link = e.target.value.trim(); prev(); };
+    const cp = $("#wacopy"); if (cp) cp.onchange = () => { if (!cp.value) return; t.text = W[cp.value].text; t.link = W[cp.value].link || t.link; drawEd(); toast("Text එක copy කළා - videos මේ type එකට වෙනම දාන්න"); };
+    $("#wasave").onclick = async () => { if (!t.text.trim()) return toast("Message එක හිස්", true); try { await saveAll(`✅ ${label(cur)} message එක saved`); drawEd(); } catch (e) { toast(e.message, true); } };
+    const clr = $("#waclr"); if (clr) clr.onclick = async () => {
+      if (!confirm(`${label(cur)} වල WhatsApp message එක (videos එක්ක) අයින් කරන්නද?`)) return;
+      for (const n of [1, 2]) if (t[`v${n}key`]) await api("/api/video/delete", { key: t[`v${n}key`] }).catch(() => {});
+      delete W[cur]; await saveAll("🗑️ අයින් කළා"); drawEd();
+    };
+    $$(".vslot", $("#waed")).forEach((box) => {
+      const n = box.dataset.n;
+      const setVid = (url, key, name) => { t["video" + n] = url; t[`v${n}key`] = key || ""; t[`v${n}name`] = name || ""; };
+      $(".vlink", box).onchange = async (e) => {
+        const old = t[`v${n}key`]; setVid(e.target.value.trim(), "", "");
+        if (old) await api("/api/video/delete", { key: old }).catch(() => {});
+        prev(); await saveAll("✅ Link saved"); drawEd();
+      };
+      const del = $(".vdel", box); if (del) del.onclick = async () => {
+        const old = t[`v${n}key`]; setVid("", "", "");
+        if (old) await api("/api/video/delete", { key: old }).catch(() => {});
+        await saveAll("🗑️ Video අයින් කළා"); drawEd();
+      };
+      const pick = $(".vpick input", box); if (pick) pick.onchange = () => {
+        const f = pick.files[0]; if (!f) return;
+        if (f.size > 95 * 1048576) return toast(`Video එක ${mb(f.size)} - 95MB ට අඩු එකක් තෝරන්න`, true);
+        const bar = $(".prog", box), msg = $(".vmsg", box); bar.classList.remove("hide"); msg.textContent = `Upload කරනවා… ${f.name} (${mb(f.size)})`;
+        const xhr = new XMLHttpRequest();
+        xhr.open("PUT", `/api/video?cat=${cur}&slot=${n}&old=${encodeURIComponent(t[`v${n}key`] || "")}`);
+        xhr.setRequestHeader("content-type", f.type || "video/mp4");
+        xhr.upload.onprogress = (e) => { if (e.lengthComputable) $("i", bar).style.width = (e.loaded / e.total * 100).toFixed(0) + "%"; };
+        xhr.onload = async () => {
+          let r = {}; try { r = JSON.parse(xhr.responseText); } catch {}
+          if (xhr.status !== 200) { bar.classList.add("hide"); msg.textContent = ""; return toast(r.error || "Upload වුණේ නෑ", true); }
+          setVid(r.url, r.key, f.name); await saveAll(`✅ Video ${n} upload වුණා`); drawEd();
+        };
+        xhr.onerror = () => { bar.classList.add("hide"); toast("Upload වුණේ නෑ (internet?)", true); };
+        xhr.send(f);
+      };
+    });
+    prev();
+  }
+  drawWao(); drawTabs(); drawEd();
   $("#sg").onclick = async () => { const v = Number($("#goal").value); await api("/api/settings", { daily_goal: v }); S.cfg.goal = v; toast("✅ Saved"); };
   $("#imp").onclick = async () => {
     const a = $("#fl").files[0], b = $("#fcl").files[0];

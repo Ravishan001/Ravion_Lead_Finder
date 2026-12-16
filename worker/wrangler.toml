@@ -17,3 +17,8 @@ migrations_dir = "migrations"
 # Secrets (set with Deploy.bat, never stored in this file):
 #   APP_PASSWORD         - password to open the app
 #   GOOGLE_MAPS_API_KEY  - Google Places API (New) key
+
+# Videos for the WhatsApp messages (uploaded in ⚙️ Settings). Deploy.bat creates the bucket.
+[[r2_buckets]]
+binding = "VIDEOS"
+bucket_name = "ravion-lead-videos"
