@@ -100,6 +100,12 @@ details summary{cursor:pointer;font-weight:600}
 .tpl{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;background:var(--panel2)}
 .vcur{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px;margin-top:4px}
 .vcur video{width:120px;max-height:80px;border-radius:8px;background:#000}
+.wacard{border-radius:12px;overflow:hidden;background:#025144;margin-bottom:6px;max-width:360px}
+.wacard img{display:block;width:100%;max-height:190px;object-fit:cover}
+.wacard .noimg{padding:30px;text-align:center;color:#a7f3d0;font-size:.85rem}
+.wacard .wct{padding:8px 10px;display:flex;flex-direction:column;gap:2px;font-size:.82rem;color:#d1fae5}
+.wacard .wct span{color:#99c9bb;font-size:.75rem}
+img.thumb{height:56px;border-radius:8px;border:1px solid var(--line)}
 .wa2{display:grid;grid-template-columns:1fr 1.6fr;gap:8px}
 .wa-send.done{background:#0f2e1d;border-color:#14532d;color:#86efac;opacity:.8}
 .wa-send.next{box-shadow:0 0 0 2px #22c55e;animation:pulse 1.4s ease-in-out 3}
@@ -197,9 +203,11 @@ function pickTemplate(cat) {            // only this type's own message - never 
   const t = (S.cfg.waTypes || {})[cat];
   return t && String(t.text || "").trim() ? t : null;
 }
+// uploaded videos go out as a NopeQ watch page (go.nopeq.com/w/...) - its preview shows your NopeQ image + title
+const vidLink = (t, n) => (t[`v${n}key`] ? `${S.cfg.publicBase}/w/${t[`v${n}key`]}` : t["video" + n] || "");
 function fillMsg(t, l) {
   const v = { name: String(l.name || "").replace(/^\[DEMO\]\s*/, ""), city: l.city || "", type: label(l.category),
-    video1: t.video1 ? "🎥 " + t.video1 : "", video2: t.video2 ? "🎥 " + t.video2 : "", link: t.link || "" };
+    video1: vidLink(t, 1) ? "🎥 " + vidLink(t, 1) : "", video2: vidLink(t, 2) ? "🎥 " + vidLink(t, 2) : "", link: t.link || "" };
   const used = new Set();
   const lines = String(t.text || "").split("\n").filter((line) => {
     const keys = [...line.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((k) => WA_KEYS.includes(k));
@@ -708,6 +716,8 @@ function Settings(el) {
        <label class="ck" style="margin-top:14px"><input type="checkbox" id="wahion" ${S.cfg.waOpenerOn ? "checked" : ""}>
          <b>👋 මුලින් පොඩි "Hi" message එකක් යවන්න</b> <span class="small dim">- shops වල auto reply එක ආවට පස්සේ ඔයාගේ message එක යවන්න (auto reply එකට යට වෙන්නේ නෑ)</span></label>
        <input type="text" id="wahi" value="${esc(S.cfg.waOpener || "")}" placeholder="ආයුබෝවන් 🙏" style="max-width:420px">
+       <label class="f">🖼️ Link preview image <span class="dim">(WhatsApp එකේ message එකට උඩින් පේන පින්තූරය - NopeQ logo / banner එක · jpg/png, 300KB ට අඩු නම් හොඳයි)</span></label>
+       <div class="row" id="gimg"></div>
        <label class="f">WhatsApp open වෙන්නේ</label><div class="seg" id="wao"><button data-v="wa.me">wa.me (phone + PC, Business app එකත්)</button><button data-v="app">WhatsApp app එකේ කෙලින්ම (PC)</button></div>
        <label class="f" style="margin-top:16px">1️⃣ Business type එක තෝරන්න <span class="dim">(✓ = message එක set කරලා · හැම type එකකටම වෙනම videos)</span></label>
        <div class="chips" id="watabs"></div>
@@ -753,9 +763,9 @@ function Settings(el) {
     await api("/api/settings", { wa_types: W }); S.cfg.waTypes = JSON.parse(JSON.stringify(W)); drawTabs(); if (msg) toast(msg);
   }
   function videoSlot(t, n) {
-    const url = t["video" + n], key = t[`v${n}key`], name = t[`v${n}name`];
+    const url = vidLink(t, n), key = t[`v${n}key`], name = t[`v${n}name`];
     return `<div class="vslot" data-n="${n}"><label class="f">🎥 Video ${n}</label>
-      ${url ? `<div class="vcur">${key ? `<video src="${esc(url)}" preload="metadata" controls playsinline></video>` : ""}
+      ${url ? `<div class="vcur">${key ? `<video src="/v/${esc(key)}" preload="metadata" controls playsinline></video>` : ""}
         <div class="small" style="flex:1;min-width:0"><b>${esc(name || (key ? "Uploaded video" : "Link"))}</b><br><a href="${esc(url)}" target="_blank" class="dim" style="word-break:break-all">${esc(url)}</a></div>
         <button type="button" class="btn sm vdel">🗑️</button></div>` : ""}
       <div class="row" style="margin-top:6px">${S.cfg.hasVideoStore ? `<label class="btn sm vpick">📁 Choose file<input type="file" accept="video/*" hidden></label>` : ""}
@@ -773,10 +783,22 @@ function Settings(el) {
         <label class="f">2️⃣ Message</label><textarea id="watx">${esc(t.text)}</textarea>
         ${videoSlot(t, 1)}${videoSlot(t, 2)}
         <label class="f">🌐 Link (website / booking page)</label><input type="text" id="walk" value="${esc(t.link)}" placeholder="https://nopeq.com">
+        <label class="f">🏷️ Preview title <span class="dim">(හිස්ව තිබ්බොත්: NopeQ – ${esc(label(cur))} booking app)</span></label><input type="text" id="watitle" value="${esc(t.ptitle || "")}" placeholder="NopeQ – ${esc(label(cur))} booking app">
+        <label class="f">🖼️ මේ type එකට වෙනම preview image එකක් <span class="dim">(optional - නැත්නම් උඩ තියෙන image එක)</span></label><div class="row" id="timg"></div>
         <div class="row" style="margin-top:14px"><button class="btn pri" id="wasave">💾 Save - ${esc(label(cur))}</button>${isSet(cur) ? `<button class="btn" id="waclr">🗑️ මේ type එකේ message එක අයින් කරන්න</button>` : ""}</div>
-      </div><div><label class="f">Preview (${esc(sample.name)})</label><div class="prev" id="waprev"></div>
+      </div><div><label class="f">Preview (${esc(sample.name)})</label><div class="wacard" id="wacard"></div><div class="prev" id="waprev"></div>
         <div class="small dim" style="margin-top:8px">Video file එකක් upload කළාම ඒකට link එකක් හැදිලා message එකට යනවා - ඒ link එක tap කරාම video එක play වෙනවා. Video එකක් 95MB ට අඩු වෙන්න ඕන.</div></div></div></div>`;
-    const prev = () => ($("#waprev").textContent = fillMsg(t, sample));
+    const prev = () => {
+      $("#waprev").textContent = fillMsg(t, sample);
+      const first = vidLink(t, 1) || vidLink(t, 2) || t.link;
+      const ik = t.imgkey || S.cfg.waPreviewImg;
+      const own = first && first.startsWith(S.cfg.publicBase + "/w/");
+      $("#wacard").innerHTML = own ? `${ik ? `<img src="/v/${esc(ik)}" alt="">` : `<div class="noimg">🖼️ preview image එකක් දාන්න</div>`}
+        <div class="wct"><b>${esc(t.ptitle || `NopeQ – ${label(cur)} booking app`)}</b><span>${esc(S.cfg.publicBase.replace(/^https?:\/\//, ""))}</span></div>`
+        : first ? `<div class="wct"><span>Preview එක එන්නේ ${esc(first.replace(/^https?:\/\//, "").split("/")[0])} එකෙන් (පළවෙනි link එක)</span></div>` : "";
+    };
+    $("#watitle").oninput = (e) => { t.ptitle = e.target.value; prev(); };
+    imgSlot($("#timg"), cur, () => t.imgkey, async (k) => { t.imgkey = k; await saveAll("✅ Image saved"); prev(); });
     $("#watx").oninput = (e) => { t.text = e.target.value; prev(); };
     $("#walk").oninput = (e) => { t.link = e.target.value.trim(); prev(); };
     const cp = $("#wacopy"); if (cp) cp.onchange = () => { if (!cp.value) return; t.text = W[cp.value].text; t.link = W[cp.value].link || t.link; drawEd(); toast("Text එක copy කළා - videos මේ type එකට වෙනම දාන්න"); };
@@ -818,6 +840,26 @@ function Settings(el) {
     });
     prev();
   }
+  // image uploader used for the shared preview image and each type's own one
+  function imgSlot(box, cat, getKey, setKey) {
+    const draw = () => {
+      const k = getKey();
+      box.innerHTML = `${k ? `<img class="thumb" src="/v/${esc(k)}" alt=""><button type="button" class="btn sm idel">🗑️</button>` : ""}
+        ${S.cfg.hasVideoStore ? `<label class="btn sm">📁 ${k ? "වෙනස් කරන්න" : "Choose image"}<input type="file" accept="image/jpeg,image/png,image/webp" hidden></label>` : `<span class="small dim">R2 storage නෑ</span>`}`;
+      const inp = $("input", box);
+      if (inp) inp.onchange = async () => {
+        const f = inp.files[0]; if (!f) return;
+        if (f.size > 5 * 1048576) return toast("Image එක 5MB ට අඩු වෙන්න ඕන", true);
+        const r = await fetch(`/api/video?cat=${cat}&slot=img&old=${encodeURIComponent(k || "")}`, { method: "PUT", headers: { "content-type": f.type }, body: f });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) return toast(j.error || "Upload වුණේ නෑ", true);
+        await setKey(j.key); draw();
+      };
+      const d = $(".idel", box); if (d) d.onclick = async () => { await api("/api/video/delete", { key: k }).catch(() => {}); await setKey(""); draw(); };
+    };
+    draw();
+  }
+  imgSlot($("#gimg"), "_all", () => S.cfg.waPreviewImg, async (k) => { await api("/api/settings", { wa_preview_img: k }); S.cfg.waPreviewImg = k; toast("✅ Preview image saved"); drawEd(); });
   drawWao(); drawTabs(); drawEd();
   const saveHi = async () => { const on = $("#wahion").checked, txt = $("#wahi").value.trim() || "ආයුබෝවන් 🙏";
     await api("/api/settings", { wa_opener_on: on, wa_opener: txt }); S.cfg.waOpenerOn = on; S.cfg.waOpener = txt; toast("✅ Saved"); };

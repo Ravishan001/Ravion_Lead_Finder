@@ -28,12 +28,13 @@ const DEFAULT_WA_TEXT = "ආයුබෝවන් {name} 👋\nමම Ravishan, 
 function cleanTypes(obj) {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
   const s = (v, n) => String(v ?? "").slice(0, n);
-  const key = (v) => (/^[a-z_]+-[12]-\d+\.[a-z0-9]{2,5}$/.test(String(v || "")) ? String(v) : "");
+  const key = (v) => (KEY_RE.test(String(v || "")) ? String(v) : "");
   const out = {};
   for (const [cat, t] of Object.entries(obj)) {
     if (!CATEGORIES[cat] || !t || typeof t !== "object") continue;
     out[cat] = { text: s(t.text, 2000), video1: s(t.video1, 500), video2: s(t.video2, 500), link: s(t.link, 500),
-      v1key: key(t.v1key), v2key: key(t.v2key), v1name: s(t.v1name, 120), v2name: s(t.v2name, 120) };
+      v1key: key(t.v1key), v2key: key(t.v2key), v1name: s(t.v1name, 120), v2name: s(t.v2name, 120),
+      imgkey: key(t.imgkey), ptitle: s(t.ptitle, 120) };
   }
   return JSON.stringify(out).length > 100000 ? null : out;
 }
@@ -43,6 +44,9 @@ function migrateTemplates(list) {
   for (const t of list || []) for (const c of t.types || []) if (CATEGORIES[c]) out[c] = { text: t.text, video1: t.video1, video2: t.video2, link: t.link };
   return out;
 }
+// stored file names: <type>-<1|2|img>-<time>.<ext>   (type "_all" = the shared preview image)
+const KEY_RE = /^(?:[a-z_]+|_all)-(?:1|2|img)-\d+\.[a-z0-9]{2,5}$/;
+const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const VIDEO_TYPES = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "video/3gpp": "3gp" };
 const COOKIE = "lf_session";
 
@@ -157,8 +161,10 @@ async function api(req, env, path) {
     const waOpen = await getSetting(env, "wa_open", "wa.me");
     const waOpener = await getSetting(env, "wa_opener", "ආයුබෝවන් 🙏");
     const waOpenerOn = (await getSetting(env, "wa_opener_on", "1")) === "1";
+    const waPreviewImg = await getSetting(env, "wa_preview_img", "");
+    const publicBase = (env.PUBLIC_BASE || new URL(req.url).origin).replace(/\/$/, "");
     const g = await db.prepare("SELECT COALESCE(SUM(calls),0) AS n FROM searches WHERE month=? AND source='google'").bind(month).first();
-    return json({ today: day, goal, waTypes, waDefaultText: DEFAULT_WA_TEXT, waOpen, waOpener, waOpenerOn, hasVideoStore: !!env.VIDEOS, googleCallsMonth: g.n, hasApiKey: !!env.GOOGLE_MAPS_API_KEY,
+    return json({ today: day, goal, waTypes, waDefaultText: DEFAULT_WA_TEXT, waOpen, waOpener, waOpenerOn, waPreviewImg, publicBase, hasVideoStore: !!env.VIDEOS, googleCallsMonth: g.n, hasApiKey: !!env.GOOGLE_MAPS_API_KEY,
       CATEGORIES, GROUPS, LABELS, ICONS, SRI_LANKA, OUTCOMES, WEB_LABEL });
   }
 
@@ -240,21 +246,23 @@ async function api(req, env, path) {
     if (!env.VIDEOS) return bad("Video storage (R2) set up කරලා නෑ - Deploy.bat ආයෙත් run කරන්න", 500);
     const q = new URL(req.url).searchParams;
     const cat = q.get("cat"), slot = q.get("slot");
-    if (!CATEGORIES[cat] || !["1", "2"].includes(slot)) return bad("Type / slot වැරදියි");
+    if (!(CATEGORIES[cat] || (cat === "_all" && slot === "img")) || !["1", "2", "img"].includes(slot)) return bad("Type / slot වැරදියි");
     const ctype = (req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-    const ext = VIDEO_TYPES[ctype];
-    if (!ext) return bad("Video file එකක් විතරයි (mp4 / mov / webm)");
+    const isImg = slot === "img";
+    const ext = (isImg ? IMAGE_TYPES : VIDEO_TYPES)[ctype];
+    if (!ext) return bad(isImg ? "Image එකක් විතරයි (jpg / png / webp)" : "Video file එකක් විතරයි (mp4 / mov / webm)");
     const len = Number(req.headers.get("content-length") || 0);
     if (!len) return bad("File එක හිස්");
+    if (isImg && len > 5 * 1024 * 1024) return bad("Image එක 5MB ට අඩු වෙන්න ඕන (300KB ට අඩු නම් WhatsApp එකේ හොඳට පේනවා)");
     if (len > 95 * 1024 * 1024) return bad("Video එක 95MB ට වඩා ලොකුයි - පොඩි කරලා upload කරන්න");
     const key = `${cat}-${slot}-${Date.now()}.${ext}`;
     await env.VIDEOS.put(key, req.body, { httpMetadata: { contentType: ctype, cacheControl: "public, max-age=31536000, immutable" } });
     const old = q.get("old");
-    if (old && /^[a-z_]+-[12]-\d+\.[a-z0-9]{2,5}$/.test(old) && old !== key) await env.VIDEOS.delete(old);
-    return json({ ok: true, key, url: `${new URL(req.url).origin}/v/${key}`, size: len });
+    if (old && KEY_RE.test(old) && old !== key) await env.VIDEOS.delete(old);
+    return json({ ok: true, key, url: `${(env.PUBLIC_BASE || new URL(req.url).origin).replace(/\/$/, "")}/v/${key}`, size: len });
   }
   if (path === "/api/video/delete" && req.method === "POST") {
-    if (env.VIDEOS && /^[a-z_]+-[12]-\d+\.[a-z0-9]{2,5}$/.test(String(body.key || ""))) await env.VIDEOS.delete(body.key);
+    if (env.VIDEOS && KEY_RE.test(String(body.key || ""))) await env.VIDEOS.delete(body.key);
     return json({ ok: true });
   }
 
@@ -269,6 +277,7 @@ async function api(req, env, path) {
     }
     if (body.wa_open !== undefined) await put("wa_open", body.wa_open === "app" ? "app" : "wa.me");
     if (body.wa_opener !== undefined) await put("wa_opener", String(body.wa_opener).slice(0, 300));
+    if (body.wa_preview_img !== undefined) await put("wa_preview_img", KEY_RE.test(String(body.wa_preview_img)) ? body.wa_preview_img : "");
     if (body.wa_opener_on !== undefined) await put("wa_opener_on", body.wa_opener_on ? "1" : "0");
     return json({ ok: true });
   }
@@ -309,7 +318,7 @@ async function api(req, env, path) {
 
 // --------------------------------------------------------------------------- public video files (for the WhatsApp links)
 async function serveVideo(req, env, key) {
-  if (!env.VIDEOS || !/^[a-z_]+-[12]-\d+\.[a-z0-9]{2,5}$/.test(key)) return new Response("Not found", { status: 404 });
+  if (!env.VIDEOS || !KEY_RE.test(key)) return new Response("Not found", { status: 404 });
   const ranged = req.headers.has("range");
   const obj = await env.VIDEOS.get(key, ranged ? { range: req.headers } : {});
   if (!obj) return new Response("Not found", { status: 404 });
@@ -328,6 +337,31 @@ async function serveVideo(req, env, key) {
   return new Response(req.method === "HEAD" ? null : obj.body, { headers: h });
 }
 
+// --------------------------------------------------------------------------- public watch page: a nice link preview in WhatsApp
+async function watchPage(req, env, key) {
+  if (!KEY_RE.test(key) || /-img-/.test(key)) return new Response("Not found", { status: 404 });
+  const cat = key.split("-")[0];
+  let t = {}, gimg = "";
+  try { t = (JSON.parse(await getSetting(env, "wa_types", "{}")) || {})[cat] || {}; gimg = await getSetting(env, "wa_preview_img", ""); } catch {}
+  const base = (env.PUBLIC_BASE || new URL(req.url).origin).replace(/\/$/, "");
+  const e = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const title = t.ptitle || `NopeQ – ${LABELS[cat] || "Business"} booking app`;
+  const img = t.imgkey || gimg ? `${base}/v/${t.imgkey || gimg}` : "";
+  const vid = `${base}/v/${key}`;
+  const link = t.link || env.PUBLIC_HOME || "https://nopeq.com";
+  const html = `<!DOCTYPE html><html lang="si"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${e(title)}</title><meta property="og:type" content="video.other"><meta property="og:title" content="${e(title)}">
+<meta property="og:description" content="Video එක බලන්න ▶ · ${e(link.replace(/^https?:\/\//, ""))}"><meta property="og:url" content="${e(base + "/w/" + key)}">
+${img ? `<meta property="og:image" content="${e(img)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${e(img)}">` : ""}
+<meta property="og:video" content="${e(vid)}"><meta property="og:site_name" content="NopeQ">
+<style>body{margin:0;background:#0b1220;color:#e2e8f0;font-family:system-ui,"Noto Sans Sinhala",sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100vh}
+main{width:min(720px,100%);padding:18px;box-sizing:border-box}h1{font-size:1.25rem;margin:6px 0 14px}video{width:100%;border-radius:14px;background:#000;max-height:78vh}
+a.b{display:block;text-align:center;margin-top:16px;background:#7a3cf0;color:#fff;text-decoration:none;padding:14px;border-radius:12px;font-weight:700}</style></head>
+<body><main><h1>${e(title)}</h1><video src="${e(vid)}" controls playsinline autoplay muted ${img ? `poster="${e(img)}"` : ""}></video>
+<a class="b" href="${e(link)}">${e(link.replace(/^https?:\/\//, "").replace(/\/$/, ""))} බලන්න →</a></main></body></html>`;
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
+}
+
 // --------------------------------------------------------------------------- static bits for "install as app"
 const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0b1220"/>
 <circle cx="222" cy="222" r="118" fill="none" stroke="#f97316" stroke-width="44"/><path d="M308 308l104 104" stroke="#fbbf24" stroke-width="52" stroke-linecap="round"/>
@@ -343,10 +377,13 @@ export default {
     const url = new URL(req.url);
     const p = url.pathname;
     try {
+      if (p.startsWith("/v/")) return await serveVideo(req, env, p.slice(3));
+      if (p.startsWith("/w/")) return await watchPage(req, env, p.slice(3));
+      // the public NopeQ link domain (e.g. go.nopeq.com) only shows videos - everything else goes to the main site
+      if (env.PUBLIC_HOST && url.hostname === env.PUBLIC_HOST) return Response.redirect(env.PUBLIC_HOME || "https://nopeq.com", 302);
       if (p.startsWith("/api/")) return await api(req, env, p);
       if (p === "/icon.svg") return new Response(ICON, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
       if (p === "/manifest.webmanifest") return json(MANIFEST, 200, { "content-type": "application/manifest+json" });
-      if (p.startsWith("/v/")) return await serveVideo(req, env, p.slice(3));
       if (p === "/sw.js") return new Response(SW, { headers: { "content-type": "text/javascript" } });
       return new Response(APP_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache",
         "referrer-policy": "same-origin" } });

@@ -43,7 +43,12 @@ live(["d1", "migrations", "apply", DB, "--remote"]);
 step("4/5  Deploy Worker");
 const dep = run(["deploy"], { stdio: ["inherit", "pipe", "inherit"] });
 process.stdout.write(dep.stdout || "");
-if (dep.status !== 0) throw new Error("deploy failed");
+if (dep.status !== 0) {
+  console.log("\n⚠️  Deploy fail වුණා. Error එකේ 'go.nopeq.com' / custom domain / zone ගැන කියනවා නම්:" +
+    "\n    - nopeq.com මේ Cloudflare account එකේමද කියලා බලන්න" +
+    "\n    - DNS එකේ 'go' කියලා record එකක් දැනටමත් තියෙනවා නම් ඒක delete කරලා ආයෙත් run කරන්න\n");
+  throw new Error("deploy failed");
+}
 const url = (dep.stdout.match(/https:\/\/[^\s]+workers\.dev/) || [])[0];
 
 step("5/5  Secrets");

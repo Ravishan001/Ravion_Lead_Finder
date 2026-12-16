@@ -3,6 +3,15 @@ main = "src/index.js"
 compatibility_date = "2025-09-01"
 workers_dev = true
 
+# WhatsApp video links go out on NopeQ's own domain (nicer preview than workers.dev).
+# Deploy creates go.nopeq.com automatically (nopeq.com is on the same Cloudflare account).
+routes = [{ pattern = "go.nopeq.com", custom_domain = true }]
+
+[vars]
+PUBLIC_BASE = "https://go.nopeq.com"
+PUBLIC_HOST = "go.nopeq.com"
+PUBLIC_HOME = "https://nopeq.com"
+
 [[rules]]
 type = "Text"
 globs = ["**/*.html"]

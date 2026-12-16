@@ -16,3 +16,4 @@
 | 10 | Wrong videos to a business type (e.g. rent-a-car videos to a tattoo shop) | one message per type, no fallback; test: "per-type messages saved (rent a car ≠ tattoo)" |
 | 11 | Video links must play on phones (range requests) | test: "video plays with range (public link)" |
 | 12 | Shop auto-reply buried the real message | "① Hi" first, then "② Message + videos"; test: "Hi-first setting saved" |
+| 13 | WhatsApp preview showed lead-finder.ravionstudio1.workers.dev | uploaded videos go out as go.nopeq.com/w/... watch pages with NopeQ og:image; test: "watch page has NopeQ preview" |

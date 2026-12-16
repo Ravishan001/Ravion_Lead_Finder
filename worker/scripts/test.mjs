@@ -65,6 +65,15 @@ assert(wc.waOpenerOn === true && wc.waOpener, "Hi-first message on by default");
 await call("/api/settings", { wa_opener_on: false, wa_opener: "Hello 🙏" }); wc = await call("/api/config");
 assert(wc.waOpenerOn === false && wc.waOpener === "Hello 🙏", "Hi-first setting saved");
 await call("/api/settings", { wa_opener_on: true });
+// preview image + NopeQ watch page
+up = await fetch(B + "/api/video?cat=_all&slot=img", { method: "PUT", headers: { cookie, "content-type": "image/png" }, body: new Uint8Array(500) });
+const ij = await up.json(); assert(up.status === 200 && /^_all-img-\d+\.png$/.test(ij.key), "preview image uploaded");
+await call("/api/settings", { wa_preview_img: ij.key });
+bad = await fetch(B + "/api/video?cat=_all&slot=1", { method: "PUT", headers: { cookie, "content-type": "video/mp4" }, body: vid });
+assert(bad.status === 400, "_all only takes an image");
+let wp = await fetch(B + "/w/" + uj.key); const wh = await wp.text();
+assert(wp.status === 200 && wh.includes('property="og:image"') && wh.includes(ij.key) && wh.includes("NopeQ") && wh.includes("/v/" + uj.key), "watch page has NopeQ preview (og:image + video)");
+wp = await fetch(B + "/w/" + ij.key); assert(wp.status === 404, "no watch page for an image");
 await call("/api/video/delete", { key: uj.key });
 vr = await fetch(B + "/v/" + uj.key); assert(vr.status === 404, "deleted video gone");
 console.log("ALL API TESTS PASSED", nImp, L.length);
