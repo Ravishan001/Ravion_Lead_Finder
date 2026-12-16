@@ -11,3 +11,5 @@
 | 5 | Old app version stayed open on the same port (Streamlit only) | n/a on Workers |
 | 6 | API open without login | test: "no cookie = 401" |
 | 7 | Changing database_id in wrangler.toml makes a fresh empty LOCAL db | run `npx wrangler d1 migrations apply ravion-leads --local` again |
+| 8 | `src/app.html` on the PC got a change outside git (Ravion Hub shell.js line) | diff the PC copy before overwriting it; keep that line |
+| 9 | WhatsApp templates: empty list / unknown types | test: "empty template list refused", "unknown type dropped" |

@@ -43,4 +43,11 @@ assert(bad.status === 400, "bad outcome refused");
 await call("/api/settings", { daily_goal: 40 }); assert((await call("/api/config")).goal === 40, "goal saved");
 const cfg = await call("/api/config"); assert(cfg.OUTCOMES.length === 9, "config outcomes");
 r = await fetch(B + "/api/leads"); assert(r.status === 401, "no cookie = 401");
+// WhatsApp message templates
+let wc = await call("/api/config"); assert(wc.waTemplates.length >= 1 && wc.waTemplates[0].text.includes("{name}"), "default WhatsApp template");
+await call("/api/settings", { wa_open: "app", wa_templates: [{ name: "Rent", types: ["rent_a_car", "bogus"], text: "Hi {name}", video1: "https://youtu.be/a", video2: "", link: "https://nopeq.com" }] });
+wc = await call("/api/config");
+assert(wc.waOpen === "app" && wc.waTemplates[0].types.join() === "rent_a_car" && wc.waTemplates[0].video1 === "https://youtu.be/a", "WhatsApp template saved (unknown type dropped)");
+r = await fetch(B + "/api/settings", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ wa_templates: [] }) });
+assert(r.status === 400, "empty template list refused");
 console.log("ALL API TESTS PASSED", nImp, L.length);

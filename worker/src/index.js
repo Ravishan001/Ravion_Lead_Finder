@@ -20,6 +20,22 @@ Object.assign(GROUP, { "": "new", New: "new", Replied: "pending" });
 const groupOf = (s) => GROUP[String(s || "").trim()] || "pending";
 const AUTO_FOLLOWUP = { "No answer": 1, "Call back": 1, Messaged: 2, Interested: 2 };
 const TZ = "Asia/Colombo";
+
+// WhatsApp message templates (edit them in the app: ⚙️ Settings → WhatsApp message)
+const DEFAULT_WA_TEMPLATES = [{
+  id: "default", name: "NopeQ - default", types: [],
+  text: "ආයුබෝවන් {name} 👋\nමම Ravishan, Ravion Studio එකෙන්. {type} වලට online booking, WhatsApp reminders, " +
+    "mini website එකක් එක්ක එන app එකක් තමයි NopeQ. පොඩි videos දෙකක් එවන්නම් - බලලා කියන්නකෝ 🙏\n\n{video1}\n{video2}\n\n🌐 {link}",
+  video1: "", video2: "", link: "https://nopeq.com",
+}];
+function cleanTemplates(list) {
+  if (!Array.isArray(list) || !list.length || list.length > 20) return null;
+  const s = (v, n) => String(v ?? "").slice(0, n);
+  const out = list.map((t, i) => ({ id: s(t.id, 40) || "t" + i, name: s(t.name, 60) || "Template " + (i + 1),
+    types: Array.isArray(t.types) ? t.types.filter((c) => CATEGORIES[c]).slice(0, 40) : [],
+    text: s(t.text, 2000), video1: s(t.video1, 500), video2: s(t.video2, 500), link: s(t.link, 500) }));
+  return JSON.stringify(out).length > 60000 ? null : out;
+}
 const COOKIE = "lf_session";
 
 // --------------------------------------------------------------------------- small helpers
@@ -127,8 +143,11 @@ async function api(req, env, path) {
 
   if (path === "/api/config") {
     const goal = Number(await getSetting(env, "daily_goal", "30"));
+    let waTemplates = DEFAULT_WA_TEMPLATES;
+    try { const t = JSON.parse(await getSetting(env, "wa_templates", "null")); if (Array.isArray(t) && t.length) waTemplates = t; } catch {}
+    const waOpen = await getSetting(env, "wa_open", "wa.me");
     const g = await db.prepare("SELECT COALESCE(SUM(calls),0) AS n FROM searches WHERE month=? AND source='google'").bind(month).first();
-    return json({ today: day, goal, googleCallsMonth: g.n, hasApiKey: !!env.GOOGLE_MAPS_API_KEY,
+    return json({ today: day, goal, waTemplates, waOpen, googleCallsMonth: g.n, hasApiKey: !!env.GOOGLE_MAPS_API_KEY,
       CATEGORIES, GROUPS, LABELS, ICONS, SRI_LANKA, OUTCOMES, WEB_LABEL });
   }
 
@@ -208,6 +227,13 @@ async function api(req, env, path) {
   if (path === "/api/settings" && req.method === "POST") {
     if (body.daily_goal) await db.prepare("INSERT INTO settings (key,value) VALUES ('daily_goal',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
       .bind(String(Math.max(1, Math.min(500, Number(body.daily_goal) || 30)))).run();
+    const put = (k, v) => db.prepare("INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k, v).run();
+    if (body.wa_templates !== undefined) {
+      const t = cleanTemplates(body.wa_templates);
+      if (!t) return bad("WhatsApp message template එක වැරදියි");
+      await put("wa_templates", JSON.stringify(t));
+    }
+    if (body.wa_open !== undefined) await put("wa_open", body.wa_open === "app" ? "app" : "wa.me");
     return json({ ok: true });
   }
 

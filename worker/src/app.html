@@ -94,6 +94,12 @@ th{color:var(--muted);font-weight:600;position:sticky;top:0;background:var(--pan
 .lead .btns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 details{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:8px 12px}
 details summary{cursor:pointer;font-weight:600}
+.wa-send{width:100%;margin:0 0 8px;background:#14532d;border-color:#15803d;color:#dcfce7;padding:11px 14px;font-weight:700}
+.wa-send:hover{background:#166534;border-color:#22c55e}
+.wa-send:disabled{background:#1e293b;border-color:#2b3a55;color:var(--dim)}
+.tpl{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;background:var(--panel2)}
+.tpl .prev{white-space:pre-wrap;background:#0b141a;border:1px solid #1f2c34;border-radius:12px;padding:10px 12px;font-size:.86rem;color:#e9edef}
+textarea{min-height:130px;resize:vertical}
 .saved{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #14532d;background:#052e1b;border-radius:14px;
   padding:12px 16px;margin-bottom:12px}
 .catgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
@@ -178,6 +184,36 @@ const groupOf = (s) => GROUP[String(s || "").trim()] || "pending";
 const outLabel = (s) => OUT_LABEL[s] || s;
 const tierTag = (t) => { const k = String(t || "D")[0]; return `<span class="tag t${"ABCD".includes(k) ? k : "D"}">${esc(t || "D")}</span>`; };
 const fitStars = (c) => { const w = S.cfg.CATEGORIES[c].w; return w >= 13 ? "★★★" : w >= 10 ? "★★" : "★"; };
+// ---- WhatsApp "Send" button: template → prefilled chat (videos go as links; WhatsApp can't attach files from a link)
+const WA_KEYS = ["name", "city", "type", "video1", "video2", "link"];
+function pickTemplate(cat) {
+  const T = S.cfg.waTemplates || [];
+  return T.find((t) => (t.types || []).includes(cat)) || T.find((t) => !(t.types || []).length) || T[0] || null;
+}
+function fillMsg(t, l) {
+  const v = { name: String(l.name || "").replace(/^\[DEMO\]\s*/, ""), city: l.city || "", type: label(l.category),
+    video1: t.video1 ? "🎥 " + t.video1 : "", video2: t.video2 ? "🎥 " + t.video2 : "", link: t.link || "" };
+  const used = new Set();
+  const lines = String(t.text || "").split("\n").filter((line) => {
+    const keys = [...line.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((k) => WA_KEYS.includes(k));
+    keys.forEach((k) => used.add(k));
+    return !(keys.length && keys.every((k) => !v[k]) && !line.replace(/\{\w+\}/g, "").replace(/[\s\p{Emoji_Presentation}\p{Extended_Pictographic}:\-–•]/gu, ""));
+  }).map((line) => line.replace(/\{(\w+)\}/g, (m, k) => (WA_KEYS.includes(k) ? v[k] : m)));
+  const extra = ["video1", "video2", "link"].filter((k) => !used.has(k) && v[k]).map((k) => (k === "link" ? "🌐 " + v[k] : v[k]));
+  return [...lines, ...(extra.length ? ["", ...extra] : [])].join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+function waNumber(l) {
+  const m = String(l.whatsapp || "").match(/(\d{9,15})/);
+  if (m) return m[1];
+  const d = String(l.phone || "").replace(/\D/g, "");
+  return /^07[0-8]\d{7}$/.test(d) ? "94" + d.slice(1) : "";
+}
+function waUrl(l) {
+  const n = waNumber(l), t = pickTemplate(l.category);
+  if (!n || !t) return "";
+  const text = encodeURIComponent(fillMsg(t, l));
+  return S.cfg.waOpen === "app" ? `whatsapp://send?phone=${n}&text=${text}` : `https://wa.me/${n}?text=${text}`;
+}
 const telLink = (p) => { let d = String(p).replace(/\D/g, ""); if (!d) return ""; if (d.startsWith("0")) d = "94" + d.slice(1); return "tel:+" + d; };
 function toast(msg, err) {
   const t = document.createElement("div"); t.className = "toast" + (err ? " err" : ""); t.textContent = msg;
@@ -515,11 +551,20 @@ function Calls(el) {
   const start = V.page * PAGE_SIZE;
   list.innerHTML = rows.slice(start, start + PAGE_SIZE).map((l, i) => leadCard(l, start + i + 1, day)).join("");
   $$(".leadform", list).forEach((f) => f.onsubmit = (e) => { e.preventDefault(); saveCall(f); });
+  $$(".wa-send[data-id]", list).forEach((b) => b.onclick = () => sendWhatsApp(b.dataset.id));
   if (nPages > 1) {
     $("#pager").innerHTML = `<div class="row" style="justify-content:space-between;margin-top:8px"><button class="btn" id="pp" ${V.page === 0 ? "disabled" : ""}>⬅️ කලින්</button>
       <span class="muted">Page ${V.page + 1} / ${nPages}</span><button class="btn" id="pn" ${V.page >= nPages - 1 ? "disabled" : ""}>ඊළඟ ➡️</button></div>`;
     $("#pp").onclick = () => { V.page--; Calls(el); }; $("#pn").onclick = () => { V.page++; Calls(el); };
   }
+}
+function sendWhatsApp(id) {
+  const l = S.leads.find((x) => x.id === id); const url = l && waUrl(l);
+  if (!url) return toast("WhatsApp number / message නෑ", true);
+  if (url.startsWith("whatsapp:")) location.href = url; else window.open(url, "_blank", "noopener");
+  const f = document.querySelector(`.leadform[data-id="${CSS.escape(id)}"]`);
+  if (f) { f.querySelector("select[name=outcome]").value = "Messaged"; f.querySelector("button").focus(); }
+  toast("💬 WhatsApp open කළා - message එක යැව්වාට පස්සේ මෙතන ✅ Save ඔබන්න");
 }
 function leadCard(l, rank, day) {
   let tags = tierTag(l.tier) + `<span class="tag">${esc(iconLabel(l.category))}</span>` + (l.city ? `<span class="tag">📍 ${esc(l.city)}</span>` : "");
@@ -537,6 +582,9 @@ function leadCard(l, rank, day) {
   return `<div class="card lead" id="L_${esc(l.id)}">
     <div><h4><span class="rank">#${rank}</span>${esc(l.name)}</h4><div style="margin-top:7px">${tags}</div>
       <div class="meta">${meta.join(" · ")}</div><div class="phone">📞 ${esc(l.phone || "-")}</div><div class="why">${esc(l.why)}</div>
+      ${waNumber(l) && pickTemplate(l.category) ? `<button type="button" class="btn wa-send" data-id="${esc(l.id)}">📤 Send to WhatsApp
+          <span class="small" style="opacity:.75;font-weight:500">· ${esc(pickTemplate(l.category).name)}</span></button>`
+        : `<button type="button" class="btn wa-send" disabled>📤 Send to WhatsApp <span class="small">· ${waNumber(l) ? "Settings එකේ message එකක් නෑ" : "WhatsApp number නෑ"}</span></button>`}
       <div class="btns">${tel ? `<a class="btn" href="${tel}">📞 Call</a>` : "<span></span>"}
         ${l.whatsapp ? `<a class="btn" href="${esc(l.whatsapp)}" target="_blank" rel="noopener">💬 WhatsApp</a>` : "<span></span>"}
         ${l.maps ? `<a class="btn" href="${esc(l.maps)}" target="_blank" rel="noopener">📍 Maps</a>` : "<span></span>"}</div>
@@ -626,8 +674,17 @@ function Reports(el) {
 
 // ============================================================================ Settings
 function Settings(el) {
-  el.innerHTML = hero("⚙️", "Settings", "Daily goal, Google Sheet එකෙන් import, backup, app එක install කරන එක") +
-    `<div class="two"><div>
+  el.innerHTML = hero("⚙️", "Settings", "Daily goal, WhatsApp message, Google Sheet එකෙන් import, backup, app එක install කරන එක") +
+    `<h3>💬 WhatsApp message <span class="small dim">(Call list එකේ "📤 Send to WhatsApp" button එකට)</span></h3>
+     <div class="card">
+       <div class="small muted" style="line-height:1.7">Button එක ඔබාම ඒ business එකේ WhatsApp chat එක open වෙලා, මේ message එක (videos දෙකේ links + link එක එක්ක) type වෙලා එනවා - ඔයාට කරන්න තියෙන්නේ <b>Send</b> ඔබන එක විතරයි.
+         Message එකේ <code>{name}</code> <code>{city}</code> <code>{type}</code> <code>{video1}</code> <code>{video2}</code> <code>{link}</code> දැම්මොත් ඒ තැනට ඒ business එකේ නම / නගරය / type එක සහ ඔයාගේ links වැටෙනවා.
+         <br>⚠️ WhatsApp link එකකින් video file එකක් attach කරන්න බෑ - videos YouTube / TikTok / Facebook / Google Drive එකට දාලා ඒ <b>links</b> දාන්න (YouTube link එකේ preview එකක් chat එකේ පේනවා).</div>
+       <label class="f">WhatsApp open වෙන්නේ</label><div class="seg" id="wao"><button data-v="wa.me">wa.me (phone + PC, Business app එකත්)</button><button data-v="app">WhatsApp app එකේ කෙලින්ම (PC)</button></div>
+       <div id="tpls" style="margin-top:14px"></div>
+       <div class="row"><button class="btn" id="tadd">➕ තව message එකක් (වෙන types වලට)</button><button class="btn pri" id="tsave">💾 Save WhatsApp messages</button></div>
+     </div>
+    <div class="two"><div>
       <h3>🎯 Daily goal</h3><div class="card"><label class="f" style="margin-top:0">දවසට calls ඉලක්කය</label>
         <div class="row"><input type="number" id="goal" min="1" max="500" value="${S.cfg.goal}" style="max-width:140px"><button class="btn pri" id="sg">💾 Save</button></div></div>
       <h3>⬆️ Google Sheet එකෙන් import (එක පාරක් විතරයි)</h3><div class="card small">
@@ -648,6 +705,41 @@ function Settings(el) {
       <h3>💾 Backup</h3><div class="card row"><button class="btn" id="el">⬇️ Leads (${S.leads.length}) CSV</button><button class="btn" id="ec">⬇️ Calls (${S.calls.length}) CSV</button></div>
       <h3>🔒 Account</h3><div class="card row"><button class="btn" id="lo">🚪 Logout</button></div>
     </div></div>`;
+  // ---- WhatsApp templates editor
+  let T = JSON.parse(JSON.stringify(S.cfg.waTemplates || [])), waOpen = S.cfg.waOpen || "wa.me";
+  const allCats = Object.values(S.cfg.GROUPS).flat().filter((c) => S.cfg.CATEGORIES[c]);
+  const sample = S.leads.find((l) => waNumber(l)) || { name: "Sample Rent A Car", city: "Kuliyapitiya", category: "rent_a_car" };
+  const drawWao = () => $$("#wao button").forEach((b) => { b.classList.toggle("on", b.dataset.v === waOpen); b.onclick = () => { waOpen = b.dataset.v; drawWao(); }; });
+  function drawT() {
+    $("#tpls").innerHTML = T.map((t, i) => `<div class="tpl" data-i="${i}">
+      <div class="row" style="justify-content:space-between"><input type="text" class="tn" value="${esc(t.name)}" style="max-width:320px;font-weight:700">
+        ${T.length > 1 ? `<button class="btn sm tdel">🗑️ Delete</button>` : ""}</div>
+      <label class="f">මේ message එක යවන්නේ මොන types වලටද? <span class="dim">(කිසිවක් නොතෝරුවොත් = ඉතුරු ඔක්කොම types)</span></label>
+      <div class="chips tt">${allCats.map((c) => `<span class="chip ${(t.types || []).includes(c) ? "on" : ""}" data-v="${c}">${esc(iconLabel(c))}</span>`).join("")}</div>
+      <div class="two" style="margin-top:6px"><div><label class="f">Message</label><textarea class="tx">${esc(t.text)}</textarea>
+        <label class="f">🎥 Video 1 link</label><input type="text" class="v1" value="${esc(t.video1)}" placeholder="https://youtube.com/shorts/...">
+        <label class="f">🎥 Video 2 link</label><input type="text" class="v2" value="${esc(t.video2)}" placeholder="https://youtube.com/watch?v=...">
+        <label class="f">🌐 Link (website / booking page)</label><input type="text" class="lk" value="${esc(t.link)}" placeholder="https://nopeq.com"></div>
+        <div><label class="f">Preview (${esc(sample.name)})</label><div class="prev"></div></div></div></div>`).join("");
+    $$("#tpls .tpl").forEach((box) => {
+      const t = T[Number(box.dataset.i)];
+      const prev = () => { $(".prev", box).textContent = fillMsg(t, sample); };
+      $(".tn", box).oninput = (e) => (t.name = e.target.value);
+      $(".tx", box).oninput = (e) => { t.text = e.target.value; prev(); };
+      $(".v1", box).oninput = (e) => { t.video1 = e.target.value.trim(); prev(); };
+      $(".v2", box).oninput = (e) => { t.video2 = e.target.value.trim(); prev(); };
+      $(".lk", box).oninput = (e) => { t.link = e.target.value.trim(); prev(); };
+      $$(".tt .chip", box).forEach((c) => c.onclick = () => { const v = c.dataset.v; t.types = (t.types || []).includes(v) ? t.types.filter((x) => x !== v) : [...(t.types || []), v]; c.classList.toggle("on"); });
+      const del = $(".tdel", box); if (del) del.onclick = () => { if (confirm(`"${t.name}" message එක delete කරන්නද?`)) { T.splice(Number(box.dataset.i), 1); drawT(); } };
+      prev();
+    });
+  }
+  drawWao(); drawT();
+  $("#tadd").onclick = () => { T.push({ id: "t" + Date.now(), name: "අලුත් message එක", types: [], text: (T[0] && T[0].text) || "ආයුබෝවන් {name} 👋", video1: "", video2: "", link: "" }); drawT(); };
+  $("#tsave").onclick = async () => {
+    try { await api("/api/settings", { wa_templates: T, wa_open: waOpen }); S.cfg.waTemplates = T; S.cfg.waOpen = waOpen; toast("✅ WhatsApp messages saved"); }
+    catch (e) { toast(e.message, true); }
+  };
   $("#sg").onclick = async () => { const v = Number($("#goal").value); await api("/api/settings", { daily_goal: v }); S.cfg.goal = v; toast("✅ Saved"); };
   $("#imp").onclick = async () => {
     const a = $("#fl").files[0], b = $("#fcl").files[0];
@@ -667,5 +759,7 @@ function Settings(el) {
 
 boot().catch((e) => { if (e.message !== "login") $("#view").innerHTML = `<div class="empty">⚠️ ${esc(e.message)}</div>`; });
 </script>
+<!-- Ravion Studio shared top bar + footer (same on every Ravion tool) -->
+<script src="https://ravion-studio-hub.ravionstudio1.workers.dev/shell.js" data-app="lf" defer></script>
 </body>
 </html>
