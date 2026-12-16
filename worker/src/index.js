@@ -155,8 +155,10 @@ async function api(req, env, path) {
     try { waTypes = JSON.parse(await getSetting(env, "wa_types", "null")) || null; } catch { waTypes = null; }
     if (!waTypes) { try { waTypes = migrateTemplates(JSON.parse(await getSetting(env, "wa_templates", "[]"))); } catch { waTypes = {}; } }
     const waOpen = await getSetting(env, "wa_open", "wa.me");
+    const waOpener = await getSetting(env, "wa_opener", "ආයුබෝවන් 🙏");
+    const waOpenerOn = (await getSetting(env, "wa_opener_on", "1")) === "1";
     const g = await db.prepare("SELECT COALESCE(SUM(calls),0) AS n FROM searches WHERE month=? AND source='google'").bind(month).first();
-    return json({ today: day, goal, waTypes, waDefaultText: DEFAULT_WA_TEXT, waOpen, hasVideoStore: !!env.VIDEOS, googleCallsMonth: g.n, hasApiKey: !!env.GOOGLE_MAPS_API_KEY,
+    return json({ today: day, goal, waTypes, waDefaultText: DEFAULT_WA_TEXT, waOpen, waOpener, waOpenerOn, hasVideoStore: !!env.VIDEOS, googleCallsMonth: g.n, hasApiKey: !!env.GOOGLE_MAPS_API_KEY,
       CATEGORIES, GROUPS, LABELS, ICONS, SRI_LANKA, OUTCOMES, WEB_LABEL });
   }
 
@@ -266,6 +268,8 @@ async function api(req, env, path) {
       await put("wa_types", JSON.stringify(t));
     }
     if (body.wa_open !== undefined) await put("wa_open", body.wa_open === "app" ? "app" : "wa.me");
+    if (body.wa_opener !== undefined) await put("wa_opener", String(body.wa_opener).slice(0, 300));
+    if (body.wa_opener_on !== undefined) await put("wa_opener_on", body.wa_opener_on ? "1" : "0");
     return json({ ok: true });
   }
 

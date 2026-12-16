@@ -61,6 +61,10 @@ await call("/api/settings", { wa_open: "app", wa_types: { rent_a_car: { text: "H
 wc = await call("/api/config");
 assert(wc.waOpen === "app" && wc.waTypes.rent_a_car.v1key === uj.key && wc.waTypes.tattoo.video1 === "https://youtu.be/t" && !wc.waTypes.bogus,
   "per-type messages saved (rent a car ≠ tattoo, unknown type dropped)");
+assert(wc.waOpenerOn === true && wc.waOpener, "Hi-first message on by default");
+await call("/api/settings", { wa_opener_on: false, wa_opener: "Hello 🙏" }); wc = await call("/api/config");
+assert(wc.waOpenerOn === false && wc.waOpener === "Hello 🙏", "Hi-first setting saved");
+await call("/api/settings", { wa_opener_on: true });
 await call("/api/video/delete", { key: uj.key });
 vr = await fetch(B + "/v/" + uj.key); assert(vr.status === 404, "deleted video gone");
 console.log("ALL API TESTS PASSED", nImp, L.length);

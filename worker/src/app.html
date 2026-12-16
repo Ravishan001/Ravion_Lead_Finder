@@ -100,6 +100,10 @@ details summary{cursor:pointer;font-weight:600}
 .tpl{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;background:var(--panel2)}
 .vcur{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px;margin-top:4px}
 .vcur video{width:120px;max-height:80px;border-radius:8px;background:#000}
+.wa2{display:grid;grid-template-columns:1fr 1.6fr;gap:8px}
+.wa-send.done{background:#0f2e1d;border-color:#14532d;color:#86efac;opacity:.8}
+.wa-send.next{box-shadow:0 0 0 2px #22c55e;animation:pulse 1.4s ease-in-out 3}
+@keyframes pulse{50%{box-shadow:0 0 0 6px #22c55e44}}
 .wa-send.off{background:#3b2a0a;border-color:#a16207;color:#fde68a;white-space:normal;text-align:center}
 .tpl .prev{white-space:pre-wrap;background:#0b141a;border:1px solid #1f2c34;border-radius:12px;padding:10px 12px;font-size:.86rem;color:#e9edef}
 textarea{min-height:130px;resize:vertical}
@@ -211,10 +215,10 @@ function waNumber(l) {
   const d = String(l.phone || "").replace(/\D/g, "");
   return /^07[0-8]\d{7}$/.test(d) ? "94" + d.slice(1) : "";
 }
-function waUrl(l) {
+function waUrl(l, opener) {
   const n = waNumber(l), t = pickTemplate(l.category);
   if (!n || !t) return "";
-  const text = encodeURIComponent(fillMsg(t, l));
+  const text = encodeURIComponent(opener ? fillMsg({ text: S.cfg.waOpener || "ආයුබෝවන් 🙏" }, l) : fillMsg(t, l));
   return S.cfg.waOpen === "app" ? `whatsapp://send?phone=${n}&text=${text}` : `https://wa.me/${n}?text=${text}`;
 }
 const telLink = (p) => { let d = String(p).replace(/\D/g, ""); if (!d) return ""; if (d.startsWith("0")) d = "94" + d.slice(1); return "tel:+" + d; };
@@ -555,20 +559,37 @@ function Calls(el) {
   const start = V.page * PAGE_SIZE;
   list.innerHTML = rows.slice(start, start + PAGE_SIZE).map((l, i) => leadCard(l, start + i + 1, day)).join("");
   $$(".leadform", list).forEach((f) => f.onsubmit = (e) => { e.preventDefault(); saveCall(f); });
-  $$(".wa-send[data-id]", list).forEach((b) => b.onclick = () => sendWhatsApp(b.dataset.id));
+  $$(".wa-send[data-id]", list).forEach((b) => b.onclick = () => sendWhatsApp(b.dataset.id, Number(b.dataset.step) || 2));
   if (nPages > 1) {
     $("#pager").innerHTML = `<div class="row" style="justify-content:space-between;margin-top:8px"><button class="btn" id="pp" ${V.page === 0 ? "disabled" : ""}>⬅️ කලින්</button>
       <span class="muted">Page ${V.page + 1} / ${nPages}</span><button class="btn" id="pn" ${V.page >= nPages - 1 ? "disabled" : ""}>ඊළඟ ➡️</button></div>`;
     $("#pp").onclick = () => { V.page--; Calls(el); }; $("#pn").onclick = () => { V.page++; Calls(el); };
   }
 }
-function sendWhatsApp(id) {
-  const l = S.leads.find((x) => x.id === id); const url = l && waUrl(l);
+// step 1 = short "hi" first (so their auto-reply comes before your real message), step 2 = message + videos
+function sendWhatsApp(id, step) {
+  const l = S.leads.find((x) => x.id === id); const url = l && waUrl(l, step === 1);
   if (!url) return toast("WhatsApp number / message නෑ", true);
   if (url.startsWith("whatsapp:")) location.href = url; else window.open(url, "_blank", "noopener");
+  const sent = store.get("wa_hi", {});
+  if (step === 1) {
+    sent[id] = todayLK(); store.set("wa_hi", sent);
+    const b2 = document.querySelector(`.wa-send[data-id="${CSS.escape(id)}"][data-step="2"]`);
+    const b1 = document.querySelector(`.wa-send[data-id="${CSS.escape(id)}"][data-step="1"]`);
+    if (b1) b1.classList.add("done"); if (b2) b2.classList.add("next");
+    return toast("👋 Hi එක යවන්න - එයාලගේ auto reply එක ආවට පස්සේ ② Message එක ඔබන්න");
+  }
   const f = document.querySelector(`.leadform[data-id="${CSS.escape(id)}"]`);
   if (f) { f.querySelector("select[name=outcome]").value = "Messaged"; f.querySelector("button").focus(); }
   toast("💬 WhatsApp open කළා - message එක යැව්වාට පස්සේ මෙතන ✅ Save ඔබන්න");
+}
+function waButtons(l) {
+  const id = esc(l.id), cat = esc(label(l.category));
+  if (!S.cfg.waOpenerOn) return `<button type="button" class="btn wa-send" data-id="${id}" data-step="2">📤 Send to WhatsApp
+      <span class="small" style="opacity:.75;font-weight:500">· ${cat} message</span></button>`;
+  const hi = store.get("wa_hi", {})[l.id];
+  return `<div class="wa2"><button type="button" class="btn wa-send ${hi ? "done" : ""}" data-id="${id}" data-step="1">① 👋 Hi යවන්න${hi ? " ✓" : ""}</button>
+    <button type="button" class="btn wa-send ${hi ? "next" : ""}" data-id="${id}" data-step="2">② 📤 Message + videos <span class="small" style="opacity:.75;font-weight:500">· ${cat}</span></button></div>`;
 }
 function leadCard(l, rank, day) {
   let tags = tierTag(l.tier) + `<span class="tag">${esc(iconLabel(l.category))}</span>` + (l.city ? `<span class="tag">📍 ${esc(l.city)}</span>` : "");
@@ -586,8 +607,7 @@ function leadCard(l, rank, day) {
   return `<div class="card lead" id="L_${esc(l.id)}">
     <div><h4><span class="rank">#${rank}</span>${esc(l.name)}</h4><div style="margin-top:7px">${tags}</div>
       <div class="meta">${meta.join(" · ")}</div><div class="phone">📞 ${esc(l.phone || "-")}</div><div class="why">${esc(l.why)}</div>
-      ${waNumber(l) && pickTemplate(l.category) ? `<button type="button" class="btn wa-send" data-id="${esc(l.id)}">📤 Send to WhatsApp
-          <span class="small" style="opacity:.75;font-weight:500">· ${esc(label(l.category))} message</span></button>`
+      ${waNumber(l) && pickTemplate(l.category) ? waButtons(l)
         : waNumber(l) ? `<a class="btn wa-send off" href="#/settings?wa=${esc(l.category)}">⚙️ ${esc(label(l.category))} වලට WhatsApp message එක තාම set කරලා නෑ - මෙතන ඔබලා set කරන්න</a>`
         : `<button type="button" class="btn wa-send" disabled>📤 Send to WhatsApp <span class="small">· WhatsApp number නෑ (landline)</span></button>`}
       <div class="btns">${tel ? `<a class="btn" href="${tel}">📞 Call</a>` : "<span></span>"}
@@ -685,6 +705,9 @@ function Settings(el) {
        <div class="small muted" style="line-height:1.7">Button එක ඔබාම ඒ business එකේ WhatsApp chat එක open වෙලා, මේ message එක (videos දෙකේ links + link එක එක්ක) type වෙලා එනවා - ඔයාට කරන්න තියෙන්නේ <b>Send</b> ඔබන එක විතරයි.
          Message එකේ <code>{name}</code> <code>{city}</code> <code>{type}</code> <code>{video1}</code> <code>{video2}</code> <code>{link}</code> දැම්මොත් ඒ තැනට ඒ business එකේ නම / නගරය / type එක සහ ඔයාගේ links වැටෙනවා.
          <br>🎥 Videos: <b>📁 Choose file</b> එකෙන් video එක upload කරන්න (ඒකට link එකක් හැදිලා message එකට යනවා, tap කරාම play වෙනවා), නැත්නම් YouTube / TikTok link එකක් paste කරන්න. WhatsApp link එකකින් video file එකක් කෙලින්ම attach කරන්න බැරි නිසා යන්නේ link එකක්.</div>
+       <label class="ck" style="margin-top:14px"><input type="checkbox" id="wahion" ${S.cfg.waOpenerOn ? "checked" : ""}>
+         <b>👋 මුලින් පොඩි "Hi" message එකක් යවන්න</b> <span class="small dim">- shops වල auto reply එක ආවට පස්සේ ඔයාගේ message එක යවන්න (auto reply එකට යට වෙන්නේ නෑ)</span></label>
+       <input type="text" id="wahi" value="${esc(S.cfg.waOpener || "")}" placeholder="ආයුබෝවන් 🙏" style="max-width:420px">
        <label class="f">WhatsApp open වෙන්නේ</label><div class="seg" id="wao"><button data-v="wa.me">wa.me (phone + PC, Business app එකත්)</button><button data-v="app">WhatsApp app එකේ කෙලින්ම (PC)</button></div>
        <label class="f" style="margin-top:16px">1️⃣ Business type එක තෝරන්න <span class="dim">(✓ = message එක set කරලා · හැම type එකකටම වෙනම videos)</span></label>
        <div class="chips" id="watabs"></div>
@@ -796,6 +819,9 @@ function Settings(el) {
     prev();
   }
   drawWao(); drawTabs(); drawEd();
+  const saveHi = async () => { const on = $("#wahion").checked, txt = $("#wahi").value.trim() || "ආයුබෝවන් 🙏";
+    await api("/api/settings", { wa_opener_on: on, wa_opener: txt }); S.cfg.waOpenerOn = on; S.cfg.waOpener = txt; toast("✅ Saved"); };
+  $("#wahion").onchange = saveHi; $("#wahi").onchange = saveHi;
   $("#sg").onclick = async () => { const v = Number($("#goal").value); await api("/api/settings", { daily_goal: v }); S.cfg.goal = v; toast("✅ Saved"); };
   $("#imp").onclick = async () => {
     const a = $("#fl").files[0], b = $("#fcl").files[0];
